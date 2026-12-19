@@ -1,0 +1,28 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries>
+        <package android:name="com.HoYoverse.Nap" />
+        <package android:name="com.miHoYo.Nap" />
+        <package android:name="com.miHoYo.Nap.bilibili" />
+    </queries>
+    <application android:icon="@drawable/ic_launcher" android:label="@string/app_name"
+        android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:supportsRtl="true" android:theme="@style/Theme.ZzzResolution">
+        <provider android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku" android:exported="true" android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity-alias android:name=".ResumeFromTile" android:targetActivity=".MainActivity"
+            android:exported="false" />
+        <service android:name=".ResumeTile" android:exported="true"
+            android:label="@string/resume_tile" android:icon="@drawable/ic_screen"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

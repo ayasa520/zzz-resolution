@@ -1,0 +1,135 @@
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/scroll"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:clipToPadding="false" android:fillViewport="true">
+
+    <LinearLayout android:id="@+id/content"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal" android:orientation="vertical"
+        android:paddingHorizontal="@dimen/content_padding_horizontal" android:paddingVertical="18dp">
+
+        <TextView android:id="@+id/heading" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/app_name" android:textAppearance="@style/TextAppearance.Material3.HeadlineSmall"
+            android:textStyle="bold" android:gravity="center_vertical" android:drawablePadding="12dp"
+            app:drawableStartCompat="@drawable/ic_gamepad" app:drawableTint="?attr/colorPrimary" />
+
+        <com.google.android.material.progressindicator.LinearProgressIndicator
+            android:id="@+id/progress" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="10dp" android:visibility="invisible" android:indeterminate="true" />
+
+        <LinearLayout android:id="@+id/panels" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:baselineAligned="false" android:orientation="vertical">
+
+            <LinearLayout android:id="@+id/device_panel"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <com.google.android.material.chip.ChipGroup
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    app:chipSpacingHorizontal="8dp" app:chipSpacingVertical="0dp">
+                    <com.google.android.material.chip.Chip android:id="@+id/game"
+                        style="@style/Widget.Material3.Chip.Assist"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:clickable="false" android:text="@string/game_missing"
+                        app:closeIcon="@drawable/ic_expand_more" app:closeIconVisible="false"
+                        app:closeIconTint="?attr/colorOnSurfaceVariant"
+                        app:chipCornerRadius="12dp" />
+                    <com.google.android.material.chip.Chip android:id="@+id/auth"
+                        style="@style/Widget.Material3.Chip.Assist"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="@string/auth_shizuku" app:chipIcon="@drawable/ic_shield"
+                        app:chipIconTint="?attr/colorPrimary" app:chipIconVisible="true"
+                        app:closeIcon="@drawable/ic_expand_more" app:closeIconVisible="true"
+                        app:closeIconTint="?attr/colorOnSurfaceVariant" app:chipCornerRadius="12dp" />
+                </com.google.android.material.chip.ChipGroup>
+
+                <com.google.android.material.card.MaterialCardView
+                    style="@style/Widget.ZzzResolution.Card" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                    app:cardBackgroundColor="?attr/colorPrimaryContainer">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:gravity="center_vertical" android:orientation="horizontal" android:padding="20dp">
+                        <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+                            android:layout_height="wrap_content" android:orientation="vertical">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                                android:text="@string/current" android:textColor="?attr/colorOnPrimaryContainer"
+                                android:textAppearance="@style/TextAppearance.Material3.LabelLarge" />
+                            <TextView android:id="@+id/current" android:layout_width="wrap_content"
+                                android:layout_height="wrap_content" android:layout_marginTop="4dp"
+                                android:text="@string/unread" android:textStyle="bold"
+                                android:textAppearance="@style/TextAppearance.Material3.HeadlineSmall"
+                                android:textColor="?attr/colorOnPrimaryContainer" />
+                        </LinearLayout>
+                        <com.google.android.material.button.MaterialButton android:id="@+id/read"
+                            android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:text="@string/read" app:icon="@drawable/ic_refresh" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <com.google.android.material.button.MaterialButton android:id="@+id/resume_action"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp" android:visibility="gone"
+                    android:text="@string/resume_fullscreen" />
+
+                <TextView android:id="@+id/screen" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:layout_marginTop="16dp"
+                    android:gravity="center_vertical" android:drawablePadding="8dp"
+                    app:drawableStartCompat="@drawable/ic_screen" app:drawableTint="?attr/colorPrimary"
+                    android:textAppearance="@style/TextAppearance.Material3.TitleSmall" />
+
+                <TextView android:id="@+id/message" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:layout_marginTop="10dp"
+                    android:accessibilityLiveRegion="polite" android:text="@string/read_hint"
+                    android:textAppearance="@style/ZzzBody" />
+            </LinearLayout>
+
+            <com.google.android.material.card.MaterialCardView android:id="@+id/editor"
+                style="@style/Widget.ZzzResolution.Card" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="16dp"
+                android:visibility="gone">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:padding="20dp" android:orientation="vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="@string/preview" android:gravity="center_vertical"
+                        android:drawablePadding="10dp" app:drawableStartCompat="@drawable/ic_scene"
+                        app:drawableTint="?attr/colorPrimary"
+                        android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
+
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp" android:gravity="center_vertical" android:orientation="horizontal">
+                        <TextView android:id="@+id/scale" android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" android:textColor="?attr/colorPrimary"
+                            android:fontFeatureSettings="tnum" android:textStyle="bold"
+                            android:textAppearance="@style/TextAppearance.Material3.HeadlineMedium" />
+                        <TextView android:id="@+id/pixels" android:layout_width="0dp" android:layout_weight="1"
+                            android:layout_height="wrap_content" android:gravity="end"
+                            android:fontFeatureSettings="tnum" android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
+                    </LinearLayout>
+                    <com.google.android.material.slider.Slider android:id="@+id/slider"
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp" android:contentDescription="@string/preview"
+                        app:labelBehavior="gone" />
+                    <com.google.android.material.chip.ChipGroup android:id="@+id/presets"
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        app:chipSpacingHorizontal="6dp" app:chipSpacingVertical="0dp" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/anti_aliasing"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="@string/estimate_taa" android:textAllCaps="false"
+                        app:icon="@drawable/ic_expand_more" app:iconGravity="textEnd" />
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:orientation="horizontal" android:layout_marginTop="8dp">
+                        <com.google.android.material.button.MaterialButton android:id="@+id/normal"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                            android:layout_marginEnd="12dp" android:text="@string/launch_normal" />
+                        <com.google.android.material.button.MaterialButton android:id="@+id/apply"
+                            android:layout_width="0dp" android:layout_weight="1.15" android:layout_height="wrap_content"
+                            android:text="@string/launch_native" />
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+        </LinearLayout>
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

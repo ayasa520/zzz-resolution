@@ -1,0 +1,33 @@
+<resources>
+    <color name="gr_primary">#506600</color>
+    <color name="gr_on_primary">#FFFFFF</color>
+    <color name="gr_primary_container">#D5F66A</color>
+    <color name="gr_on_primary_container">#172100</color>
+
+    <color name="gr_secondary">#535F3D</color>
+    <color name="gr_on_secondary">#FFFFFF</color>
+    <color name="gr_secondary_container">#DDE6C7</color>
+    <color name="gr_on_secondary_container">#171E08</color>
+
+    <color name="gr_tertiary">#31665D</color>
+    <color name="gr_on_tertiary">#FFFFFF</color>
+    <color name="gr_tertiary_container">#B4F2E6</color>
+    <color name="gr_on_tertiary_container">#00201C</color>
+
+    <color name="gr_error">#BA1A1A</color>
+    <color name="gr_on_error">#FFFFFF</color>
+    <color name="gr_error_container">#FFDAD6</color>
+    <color name="gr_on_error_container">#410002</color>
+
+    <color name="gr_surface">#F8FAF4</color>
+    <color name="gr_on_surface">#191C16</color>
+    <color name="gr_on_surface_variant">#45483E</color>
+    <color name="gr_outline">#75796B</color>
+    <color name="gr_outline_variant">#C5C8BA</color>
+
+    <color name="gr_surface_container_lowest">#FFFFFF</color>
+    <color name="gr_surface_container_low">#EFF2E9</color>
+    <color name="gr_surface_container">#EAEEE4</color>
+    <color name="gr_surface_container_high">#E4E8DE</color>
+    <color name="gr_surface_container_highest">#DFE3D8</color>
+</resources>
