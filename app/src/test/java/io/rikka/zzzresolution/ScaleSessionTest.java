@@ -73,11 +73,7 @@ public class ScaleSessionTest {
     }
 
     @Test public void autoWatcherStateAndActiveParsing() {
-        AutoWatcher.WatchState parsed = AutoWatcher.parseState("12345 abcdef0123456789\n");
-        assertNotNull(parsed);
-        assertEquals(12345, parsed.pid());
-        assertEquals("abcdef0123456789", parsed.token());
-
+        assertNull(AutoWatcher.parseState("12345 abcdef0123456789"));
         assertNull(AutoWatcher.parseState(null));
         assertNull(AutoWatcher.parseState(""));
         assertNull(AutoWatcher.parseState("0 token"));
@@ -89,6 +85,10 @@ public class ScaleSessionTest {
         assertEquals(14195, active.pid());
         assertEquals(75, active.percent());
         assertEquals("com.HoYoverse.Nap", active.pkg());
+        assertFalse(active.parentFallback());
+        assertTrue(AutoWatcher.parseActive("14195 75 com.miHoYo.Nap parent").parentFallback());
+        assertNull(AutoWatcher.parseActive("14195 75 com.miHoYo.Nap other"));
+        assertNull(AutoWatcher.parseActive("14195 75 com.miHoYo.Nap parent extra"));
 
         assertNull(AutoWatcher.parseActive(null));
         assertNull(AutoWatcher.parseActive(""));
@@ -99,29 +99,53 @@ public class ScaleSessionTest {
         assertNull(AutoWatcher.parseActive("14195 73 com.HoYoverse.Nap"));
     }
 
-    @Test public void recoveryRecordKeepsOwnerAndOriginalSizeEvenAfterWatcherDies() {
-        RenderScale.Size physical = new RenderScale.Size(1080, 2400);
-        RenderScale.Size previous = new RenderScale.Size(900, 2000);
-        RenderScale.Size boot = new RenderScale.Size(590, 1310);
-        for (RenderScale.Size original : new RenderScale.Size[]{previous, null}) {
-            AutoWatcher.Pending pending = new AutoWatcher.Pending(10, PixelWorker.GAME_CN, 75, boot, original,
-                    RenderScale.ResizeOverride.DISABLED);
-            AutoWatcher.WatchState record = new AutoWatcher.WatchState(0, "abc", pending);
-            assertEquals(record, AutoWatcher.parseState(record.encode()));
-            assertTrue(pending.belongsTo(10, PixelWorker.GAME_CN));
-            assertFalse(pending.belongsTo(0, PixelWorker.GAME_CN));
-            assertFalse(pending.belongsTo(10, PixelWorker.GAME_GLOBAL));
-            RenderScale.DisplayState current = new RenderScale.DisplayState(physical, boot);
-            assertTrue(pending.matches(current));
-            assertFalse(pending.matches(new RenderScale.DisplayState(physical, previous)));
-            assertEquals(new RenderScale.DisplayState(physical, original), pending.original(current));
-        }
-        assertNull(AutoWatcher.parseState("0 abc 0 com.miHoYo.Nap 78 590x1310 reset"));
-        assertNull(AutoWatcher.parseState("42 abc 0 random.package 75 590x1310 reset"));
-        assertNull(AutoWatcher.parseState("42 abc 0 com.miHoYo.Nap 75 590x1310 unknown"));
-        assertNull(AutoWatcher.parseState("42 abc 0 com.miHoYo.Nap 75 590x1310 reset extra"));
-        assertEquals(RenderScale.ResizeOverride.UNAVAILABLE,
-                AutoWatcher.parseState("42 abc 0 com.miHoYo.Nap 75 590x1310 reset").pending().resizeBefore());
+    @Test public void recoveryRequiresTheExactTaskAndAndroidProfile() {
+        RenderScale.Size display = new RenderScale.Size(2400, 1080);
+        RenderScale.Size boot = new RenderScale.Size(1310, 590);
+        AutoWatcher.Pending pending = new AutoWatcher.Pending(10, PixelWorker.GAME_CN, 75, boot, display,
+                RenderScale.ResizeOverride.DISABLED);
+        AutoWatcher.WatchState record = new AutoWatcher.WatchState(223, AutoWatcher.nonce(), pending, 0, 0);
+        assertEquals(record, AutoWatcher.parseState(record.encode()));
+        AutoWatcher.WatchState active = record.attach(112, 23456);
+        assertEquals(active, AutoWatcher.parseState(active.encode()));
+        assertEquals(112, active.taskId());
+        assertEquals(23456, active.gamePid());
+        assertTrue(pending.belongsTo(10, PixelWorker.GAME_CN));
+        assertFalse(pending.belongsTo(0, PixelWorker.GAME_CN));
+        assertFalse(pending.belongsTo(10, PixelWorker.GAME_GLOBAL));
+        assertNull(AutoWatcher.parseState(record.encode().replace("1310x590", "4000x2000")));
+        assertNull(AutoWatcher.parseState(record.encode().replace(" 75 ", " 73 ")));
+        assertNull(AutoWatcher.parseState(record.encode().replace(PixelWorker.GAME_CN, "unrelated.package")));
+        assertNull(AutoWatcher.parseState(active.encode().replace(" 112 ", " -1 ")));
+        assertNull(AutoWatcher.parseState("42 abc 0 com.miHoYo.Nap 75 590x1310 reset DISABLED"));
+    }
+
+    @Test public void parentRecoverySurvivesInterruptionAndAcceptsExistingDirectRecords() {
+        String direct = "45 " + AutoWatcher.nonce() + " 0 com.miHoYo.Nap 100 1178x662 2560x1440 DEFAULT 21 0";
+        AutoWatcher.WatchState start = AutoWatcher.parseState(direct);
+        assertNotNull(start);
+        assertEquals(0, start.parentId());
+        assertEquals(direct, start.encode());
+        AutoWatcher.WatchState nested = start.withParent(22);
+        assertEquals(nested, AutoWatcher.parseState(nested.encode()));
+        AutoWatcher.WatchState running = nested.attach(21, 992);
+        assertEquals(22, running.parentId());
+        assertEquals(running, AutoWatcher.parseState(running.encode()));
+        assertNull(AutoWatcher.parseState(direct + " 21"));
+        assertNull(AutoWatcher.parseState(direct + " -1"));
+        assertNull(AutoWatcher.parseState(direct + " 22 23"));
+        assertNull(AutoWatcher.parseState(direct.replace(" 21 0", " 0 0") + " 22"));
+    }
+
+    @Test public void onlyExplicitRestartActionsCanStopAnExistingGame() {
+        for (String action : new String[]{"launch", "apply", "normal", "status", "resume", "restore", ""})
+            assertFalse(PixelWorker.restartAllowed(action));
+        assertTrue(PixelWorker.restartAllowed("restart"));
+        assertTrue(PixelWorker.restartAllowed("restart-normal"));
+        assertTrue(PixelWorker.isScaled("restart"));
+        assertFalse(PixelWorker.isScaled("restart-normal"));
+        assertTrue(PixelWorker.isRecovery("resume"));
+        assertTrue(PixelWorker.isRecovery("restore"));
     }
 
     @Test public void selectsMainProcessForTheRequestedAndroidUser() {

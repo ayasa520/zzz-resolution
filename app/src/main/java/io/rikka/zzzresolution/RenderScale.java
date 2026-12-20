@@ -5,20 +5,15 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Pure display-size math for zero-file-modification ZZZ 3D render scaling.
+ * Geometry of the fullscreen game task and the scene rendered inside it.
  *
- * <p>Estimates the startup render scale as target width divided by the screen width and
+ * <p>Estimates the startup render scale as target width divided by the game area width and
  * anti-aliasing factor, assuming maximum render precision. The technique relies on the game
  * retaining that scale when Android returns to the user's full display size.
  */
 final class RenderScale {
     static final int MIN = 50, MAX = 100, STEP = 5;
     static final int DEFAULT = 0;
-
-    /** Default mobile target width (1080) divided by default TAA scale factor (1.1). */
-    static final float BASE_TARGET_WIDTH = 1080f;
-    static final float DEFAULT_AA_FACTOR = 1.1f;
-    static final float EFFECTIVE_BASE_WIDTH = BASE_TARGET_WIDTH / DEFAULT_AA_FACTOR;
 
     private static final int MIN_LONG = 640;
     private static final int MIN_SHORT = 360;
@@ -43,11 +38,15 @@ final class RenderScale {
             return Math.min(width, height);
         }
 
-        boolean isPortrait() {
-            return height > width;
+        Size landscape() {
+            return width >= height ? this : new Size(height, width);
         }
 
-        String toWmArg() {
+        boolean fits(Size display) {
+            return width <= display.longSide() && height <= display.shortSide();
+        }
+
+        String encode() {
             return width + "x" + height;
         }
 
@@ -71,9 +70,6 @@ final class RenderScale {
             return isOverridden() ? override : physical;
         }
 
-        String restoreArg() {
-            return isOverridden() ? override.toWmArg() : "reset";
-        }
     }
 
     static void validatePercent(int percent) {
@@ -89,42 +85,19 @@ final class RenderScale {
         return even;
     }
 
-    /**
-     * Estimates the temporary {@code wm size} for the requested percentage with default TAA.
-     */
-    static Size overrideSize(Size physical, int percent) {
-        return overrideSize(physical, percent, true);
-    }
-
-    /** Match the user's in-game AA setting. SMAA and disabled AA omit the TAA divisor. */
-    static Size overrideSize(Size physical, int percent, boolean taa) {
+    // International 3.4.0 reported 0.460227 at 2560 px, and 1.000154
+    // after starting at 1178 px. Scale the same calibration for every preset.
+    static Size bootSize(Size display, int percent) {
         validatePercent(percent);
-        float rawLong = (taa ? EFFECTIVE_BASE_WIDTH : BASE_TARGET_WIDTH) * 100f / percent;
-        int bootLong = roundEven(rawLong, MIN_LONG, MAX_DIM);
-        float rawShort = bootLong * (float) physical.shortSide() / physical.longSide();
-        int bootShort = roundEven(rawShort, MIN_SHORT, MAX_DIM);
-        return physical.isPortrait() ? new Size(bootShort, bootLong) : new Size(bootLong, bootShort);
-    }
-
-    /** Infers the nearest configured target percentage from an active temporary override size. */
-    static int inferPercent(Size override) {
-        if (override == null) return DEFAULT;
-        float raw = EFFECTIVE_BASE_WIDTH * 100f / override.longSide();
-        int snapped = Math.round(raw / STEP) * STEP;
-        return Math.max(MIN, Math.min(MAX, snapped));
-    }
-
-    /** Estimates the default stock 3D render scale percentage on the given physical screen. */
-    static int stockPercent(Size physical) {
-        float ratio = Math.min(1f, EFFECTIVE_BASE_WIDTH / physical.longSide());
-        return Math.round(ratio * 100f);
+        int width = roundEven(1296f / 1.1f * 100f / percent, MIN_LONG, MAX_DIM);
+        int height = roundEven(width * (float) display.shortSide() / display.longSide(), MIN_SHORT, MAX_DIM);
+        return new Size(width, height);
     }
 
     /** Estimates the 3D render pixel dimensions on full-screen landscape output. */
     static Size estimated3d(Size physical, int percent) {
-        float scale = percent <= DEFAULT
-                ? Math.min(1f, EFFECTIVE_BASE_WIDTH / physical.longSide())
-                : percent / 100f;
+        validatePercent(percent);
+        float scale = percent / 100f;
         int w = Math.max(1, Math.round(physical.longSide() * scale));
         int h = Math.max(1, Math.round(physical.shortSide() * scale));
         return new Size(w, h);

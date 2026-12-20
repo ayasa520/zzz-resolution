@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 final class ShizukuGateway {
-    static JSONObject execute(Context context, int user, String pkg, String action, int percent, boolean taa)
+    static JSONObject execute(Context context, int user, String pkg, String action, int percent)
             throws Exception {
         CompletableFuture<IFileWorker> connected = new CompletableFuture<>();
         ServiceConnection connection = new ServiceConnection() {
@@ -31,7 +31,7 @@ final class ShizukuGateway {
         Shizuku.bindUserService(args, connection);
         try {
             IFileWorker worker = connected.get(20, TimeUnit.SECONDS);
-            return new JSONObject(worker.execute(user, pkg, action, percent, taa));
+            return new JSONObject(worker.execute(user, pkg, action, percent));
         } catch (RemoteException e) {
             throw new IOException("Shizuku 服务已断开，请重新读取确认状态", e);
         } catch (TimeoutException e) {

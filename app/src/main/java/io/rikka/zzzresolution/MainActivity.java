@@ -32,9 +32,8 @@ public final class MainActivity extends AppCompatActivity {
     private static final int REQUEST = 81;
     private static final String PREF_SHIZUKU = "shizuku";
     private static final String PREF_TARGET = "target_percent";
-    private static final String PREF_TAA = "taa_";
     private static final String PREF_PKG = "target_pkg";
-    private static final String PREF_NOTICE_SHOWN = "notice_shown_v2";
+    private static final String PREF_NOTICE_SHOWN = "notice_shown_v3";
     private static final String PREF_ROOT_READY = "root_ready";
 
     private record InstalledGame(String pkg, String label) {}
@@ -42,7 +41,7 @@ public final class MainActivity extends AppCompatActivity {
     private ScaleSession session;
     private Chip auth, game;
     private View editor;
-    private MaterialButton read, apply, normal, resumeAction, antiAliasing;
+    private MaterialButton read, apply, normal, resumeAction;
     private TextView current, message, scale, pixels, screen;
     private ChipGroup presets;
     private Slider slider;
@@ -90,7 +89,6 @@ public final class MainActivity extends AppCompatActivity {
         apply = findViewById(R.id.apply);
         normal = findViewById(R.id.normal);
         resumeAction = findViewById(R.id.resume_action);
-        antiAliasing = findViewById(R.id.anti_aliasing);
         editor = findViewById(R.id.editor);
         scale = findViewById(R.id.scale);
         pixels = findViewById(R.id.pixels);
@@ -118,11 +116,15 @@ public final class MainActivity extends AppCompatActivity {
         game.setOnCloseIconClickListener(v -> chooseGame());
         auth.setOnClickListener(v -> chooseAuth());
         auth.setOnCloseIconClickListener(v -> chooseAuth());
+        findViewById(R.id.check_update).setOnClickListener(v -> {
+            var manager = getSupportFragmentManager();
+            if (!manager.isStateSaved() && manager.findFragmentByTag("update") == null)
+                new UpdateDialog().showNow(manager, "update");
+        });
         read.setOnClickListener(v -> request("status"));
         resumeAction.setOnClickListener(v -> request("resume"));
         normal.setOnClickListener(v -> launchSelected(true));
         apply.setOnClickListener(v -> launchSelected(false));
-        antiAliasing.setOnClickListener(v -> chooseAntiAliasing());
         session.state.observe(this, this::render);
         maybeShowFirstRunNotice();
     }
@@ -178,7 +180,7 @@ public final class MainActivity extends AppCompatActivity {
 
     private void launchSelected(boolean useGameSettings) {
         ScaleSession.State state = session.state.getValue();
-        if (state == null || !state.hasResult() || selectedGame == null) return;
+        if (state == null || !state.canControl() || selectedGame == null) return;
         if (useGameSettings && state.canReturnToGame()) {
             // An ordinary session needs no changes. Bring its existing task to the front.
             Intent gameIntent = getPackageManager().getLaunchIntentForPackage(selectedGame.pkg());
@@ -190,16 +192,25 @@ public final class MainActivity extends AppCompatActivity {
             }
             return;
         }
-        String action = useGameSettings ? "normal" : "launch";
         if (!state.running()) {
-            request(action);
+            // The worker must decline to stop a game that started since our last read.
+            request(useGameSettings ? "normal" : "launch");
             return;
         }
+        InstalledGame gameToRestart = selectedGame;
+        String message = useGameSettings
+                ? getString(R.string.confirm_normal_message, gameToRestart.label())
+                : getString(R.string.confirm_restart_message, gameToRestart.label(), state.target());
         new MaterialAlertDialogBuilder(this)
                 .setTitle(useGameSettings ? R.string.confirm_normal_title : R.string.confirm_restart_title)
-                .setMessage(useGameSettings ? R.string.confirm_normal_message : R.string.confirm_restart_message)
+                .setMessage(message)
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.confirm_restart_go, (dialog, which) -> request(action)).show();
+                .setPositiveButton(R.string.confirm_restart_go, (dialog, which) -> {
+                    if (isDestroyed() || !gameToRestart.equals(selectedGame)) return;
+                    ScaleSession.State latest = session.state.getValue();
+                    if (latest == null || !latest.canControl() || latest.target() != state.target()) return;
+                    request(useGameSettings ? "restart-normal" : "restart");
+                }).show();
     }
 
     private void setupLayout() {
@@ -214,8 +225,7 @@ public final class MainActivity extends AppCompatActivity {
             content.setLayoutParams(lp);
             return insets;
         });
-        // The temporary screen can be less than 180 dp across on high-density phones.
-        // Keep recovery reachable without scrolling past the game and permission controls.
+        // Keep the fullscreen action reachable in compact and split-screen layouts.
         int width = getResources().getConfiguration().screenWidthDp;
         compact = Math.min(width, getResources().getConfiguration().screenHeightDp) < 320;
         if (compact) {
@@ -356,19 +366,13 @@ public final class MainActivity extends AppCompatActivity {
                 }).show();
     }
 
-    private boolean usesTaa() {
-        return preferences().getBoolean(PREF_TAA + selectedGame.pkg(), true);
-    }
-
-    private void chooseAntiAliasing() {
-        String[] modes = {getString(R.string.aa_taa), getString(R.string.aa_other)};
-        new MaterialAlertDialogBuilder(this).setTitle(R.string.aa_title)
-                .setSingleChoiceItems(modes, usesTaa() ? 0 : 1, (dialog, item) -> {
-                    dialog.dismiss();
-                    preferences().edit()
-                            .putBoolean(PREF_TAA + selectedGame.pkg(), item == 0).apply();
-                    renderEditor(session.state.getValue());
-                }).show();
+    private String sizeWarning(RenderScale.Size display) {
+        for (int value = RenderScale.MIN; value <= RenderScale.MAX; value += RenderScale.STEP) {
+            if (RenderScale.bootSize(display, value).fits(display)) {
+                return getString(R.string.boot_too_large, value);
+            }
+        }
+        return getString(R.string.boot_unsupported);
     }
 
     private void request(String action) {
@@ -397,7 +401,7 @@ public final class MainActivity extends AppCompatActivity {
         }
         int preferredDraft = ScaleSession.clampDraft(
                 preferences().getInt(PREF_TARGET, ScaleSession.DEFAULT_DRAFT));
-        session.start(getApplicationContext(), shizuku, selectedGame.pkg(), action, preferredDraft, usesTaa());
+        session.start(getApplicationContext(), shizuku, selectedGame.pkg(), action, preferredDraft);
     }
 
     private RenderScale.Size baseSize(ScaleSession.State state) {
@@ -421,12 +425,15 @@ public final class MainActivity extends AppCompatActivity {
         scale.setText(label(value));
         RenderScale.Size est3d = RenderScale.estimated3d(physical, value);
         pixels.setText(getString(R.string.size_format, est3d.longSide(), est3d.shortSide()));
-        antiAliasing.setText(usesTaa() ? R.string.estimate_taa : R.string.estimate_other);
+        boolean fits = RenderScale.bootSize(physical, value).fits(physical);
+        TextView warning = findViewById(R.id.boot_warning);
+        warning.setVisibility(fits ? View.GONE : View.VISIBLE);
+        if (!fits) warning.setText(sizeWarning(physical));
         for (int i = 0; i < presets.getChildCount(); i++) {
             Chip chip = (Chip) presets.getChildAt(i);
             chip.setChecked((int) chip.getTag() == value);
         }
-        apply.setEnabled(state.canControl());
+        apply.setEnabled(state.canControl() && fits);
         normal.setEnabled(state.canControl());
         normal.setText(!state.running() ? R.string.launch_normal
                 : state.canReturnToGame() ? R.string.return_to_game : R.string.restart_normal);
@@ -443,7 +450,8 @@ public final class MainActivity extends AppCompatActivity {
         boolean supported = selectedGame != null;
         boolean free = !state.busy() && !session.pendingPermission;
         auth.setEnabled(free);
-        game.setEnabled(free && installedGames.size() > 1);
+        game.setEnabled(free && supported);
+        game.setClickable(free && installedGames.size() > 1);
         read.setEnabled(free && supported);
         findViewById(R.id.progress).setVisibility(state.busy() ? View.VISIBLE : View.INVISIBLE);
         boolean narrow = getResources().getConfiguration().screenWidthDp < 240;
@@ -452,8 +460,8 @@ public final class MainActivity extends AppCompatActivity {
 
         RenderScale.Size physical = baseSize(state);
         if (state.overrideActive()) {
-            screen.setText(getString(R.string.screen_size_overridden,
-                    physical.formatLandscape(), state.overrideSize().formatLandscape()));
+            screen.setText(getString(R.string.screen_and_game_size,
+                    physical.formatLandscape(), state.bootSize().formatLandscape()));
         } else {
             screen.setText(getString(R.string.screen_size, physical.formatLandscape()));
         }
@@ -486,16 +494,13 @@ public final class MainActivity extends AppCompatActivity {
         } else if (state.overrideActive() && (state.running() || recovery.watching())) {
             int waiting = !recovery.watching() ? R.string.override_waiting
                     : recovery.logReadable() ? R.string.override_waiting_auto : R.string.override_waiting_logcat;
-            String hint = getString(waiting);
-            message.setText(recovery.resizeWarning() ? getString(R.string.resize_unconfirmed, hint) : hint);
+            message.setText(waiting);
         } else if (state.overrideActive()) {
             message.setText(R.string.override_stopped);
         } else if (state.action().equals("resume")) {
             message.setText(state.activePercent() >= RenderScale.MIN
                     ? getString(R.string.resumed_ok, state.activePercent())
                     : getString(R.string.resumed_plain));
-        } else if (recovery.resizeWarning() && !state.boostActive()) {
-            message.setText(R.string.resize_advice);
         } else {
             message.setText(R.string.instructions);
         }

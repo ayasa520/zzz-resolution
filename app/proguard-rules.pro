@@ -14,3 +14,8 @@
 # Keep Shizuku API & Provider classes.
 -keep class rikka.shizuku.** { *; }
 -keep class moe.shizuku.** { *; }
+
+# Detached per-game task owner, started with the installed APK on its class path.
+-keep class io.rikka.zzzresolution.TaskWatcher {
+    public static void main(java.lang.String[]);
+}

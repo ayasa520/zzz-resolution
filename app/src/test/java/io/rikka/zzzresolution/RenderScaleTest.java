@@ -9,90 +9,58 @@ import java.io.IOException;
 import org.junit.Test;
 
 public class RenderScaleTest {
-    @Test public void nearlySquareAndSmallDisplaysKeepTheStartupOrientation() {
-        Size foldable = new Size(2208, 1768);
-        assertEquals(new Size(982, 786), RenderScale.overrideSize(foldable, 100));
-        assertEquals(new Size(1080, 864), RenderScale.overrideSize(foldable, 100, false));
-        assertEquals(new Size(926, 1156), RenderScale.overrideSize(new Size(1768, 2208), 85));
-        assertEquals(new Size(1964, 1104), RenderScale.overrideSize(new Size(1280, 720), 50));
+    private static final Size QHD = new Size(2560, 1440);
+
+    @Test public void calibratedGlobal() {
+        assertEquals(new Size(1178, 662), RenderScale.bootSize(QHD, 100));
+        assertEquals(new Size(1570, 884), RenderScale.bootSize(QHD, 75));
+        assertEquals(new Size(1812, 1020), RenderScale.bootSize(QHD, 65));
+        assertEquals(new Size(2356, 1326), RenderScale.bootSize(QHD, 50));
     }
 
-    @Test public void nonTaaUsesFullBaseWidthWithoutChangingTheDefault() {
-        Size landscape = new Size(2560, 1440);
-        assertEquals(new Size(1440, 810), RenderScale.overrideSize(landscape, 75, false));
-        assertEquals(new Size(1080, 608), RenderScale.overrideSize(landscape, 100, false));
-        assertEquals(new Size(648, 1440), RenderScale.overrideSize(new Size(1080, 2400), 75, false));
-        for (int p = RenderScale.MIN; p <= RenderScale.MAX; p += RenderScale.STEP) {
-            assertEquals(RenderScale.overrideSize(landscape, p), RenderScale.overrideSize(landscape, p, true));
-            assertEquals(1080f * 100f / p, RenderScale.overrideSize(landscape, p, false).longSide(), 1f);
+    @Test public void bootAreaIsLandscapeForEveryPhysicalOrientation() {
+        for (Size screen : new Size[]{QHD, new Size(1768, 2208), new Size(3440, 1440),
+                new Size(1080, 2400), new Size(1280, 720)}) {
+            for (int p = RenderScale.MIN; p <= RenderScale.MAX; p += RenderScale.STEP) {
+                Size size = RenderScale.bootSize(screen, p);
+                assertEquals(size, size.landscape());
+                assertEquals(size, RenderScale.bootSize(screen.landscape(), p));
+                assertEquals(0, size.width() % 2);
+                assertEquals(0, size.height() % 2);
+                assertEquals(p, 100d * 1296d / 1.1 / size.width(), 0.11);
+                assertEquals(size.height(), size.width() * (double) screen.shortSide()
+                        / screen.longSide(), 1.0);
+            }
         }
     }
 
-    @Test public void customDisplayIsTheBaseAndNeverInferredToBeABoost() throws Exception {
+    @Test public void unsupportedAreasAreNotSilentlyClampedToDisplay() {
+        Size hd = new Size(1280, 720);
+        assertFalse(RenderScale.bootSize(hd, 50).fits(hd));
+        assertTrue(RenderScale.bootSize(hd, 100).fits(hd));
+        assertTrue(RenderScale.bootSize(QHD, 50).fits(QHD));
+    }
+
+    @Test public void customDisplayIsReadWithoutCreatingAnyRestoreCommand() throws Exception {
         DisplayState display = RenderScale.parseWmSize(
                 "Physical size : 1080 X 2400\nOverride size: 900 × 2000\n");
         assertEquals(new Size(900, 2000), display.current());
-        assertEquals("900x2000", display.restoreArg());
-        assertEquals("reset", new DisplayState(display.physical(), null).restoreArg());
         assertEquals(new Size(1500, 675), RenderScale.estimated3d(display.current(), 75));
-        assertEquals(display.current(), Size.parse(display.restoreArg()));
+        assertEquals(display.current(), Size.parse(display.current().encode()));
         assertThrows(IllegalArgumentException.class, () -> Size.parse("123x0"));
         assertThrows(IllegalArgumentException.class, () -> Size.parse("123x999 reset"));
     }
 
-    @Test public void landscapeOverrideSizeAndRoundTripInference() {
-        Size phys = new Size(2560, 1440);
-        for (int p = RenderScale.MIN; p <= RenderScale.MAX; p += RenderScale.STEP) {
-            Size boot = RenderScale.overrideSize(phys, p);
-            assertFalse(boot.isPortrait());
-            assertEquals(0, boot.width() % 2);
-            assertEquals(0, boot.height() % 2);
-            assertEquals(p, RenderScale.inferPercent(boot));
-        }
-        assertEquals(new Size(1310, 736), RenderScale.overrideSize(phys, 75));
-        assertEquals(new Size(982, 552), RenderScale.overrideSize(phys, 100));
-    }
-
-    @Test public void portraitAndUltrawidePreserveOrientationAndAspectRatio() {
-        Size phone = new Size(1080, 2400);
-        Size boot75 = RenderScale.overrideSize(phone, 75);
-        assertTrue(boot75.isPortrait());
-        assertEquals(1310, boot75.longSide());
-        assertEquals(590, boot75.shortSide());
-        assertEquals(75, RenderScale.inferPercent(boot75));
-
-        Size boot100 = RenderScale.overrideSize(phone, 100);
-        assertTrue(boot100.isPortrait());
-        assertEquals(982, boot100.longSide());
-        assertEquals(442, boot100.shortSide());
-        assertEquals(100, RenderScale.inferPercent(boot100));
-
-        Size ultrawide = new Size(3440, 1440);
-        Size uw75 = RenderScale.overrideSize(ultrawide, 75);
-        assertFalse(uw75.isPortrait());
-        assertEquals(1310, uw75.width());
-        assertEquals(548, uw75.height());
-        assertEquals(75, RenderScale.inferPercent(uw75));
-    }
-
-    @Test public void stockPercentAndEstimated3dAcrossScreens() {
-        Size qhd = new Size(2560, 1440);
-        assertEquals(38, RenderScale.stockPercent(qhd));
-        assertEquals(new Size(982, 552), RenderScale.estimated3d(qhd, RenderScale.DEFAULT));
-        assertEquals(new Size(1920, 1080), RenderScale.estimated3d(qhd, 75));
-        assertEquals(new Size(2560, 1440), RenderScale.estimated3d(qhd, 100));
-
-        Size fhd = new Size(1920, 1080);
-        assertEquals(51, RenderScale.stockPercent(fhd));
-
-        Size hd = new Size(1280, 720);
-        assertEquals(77, RenderScale.stockPercent(hd));
+    @Test public void estimatedSceneSizeIsNotTheBootArea() {
+        assertEquals(new Size(1920, 1080), RenderScale.estimated3d(QHD, 75));
+        assertEquals(new Size(2560, 1440), RenderScale.estimated3d(QHD, 100));
+        assertEquals(new Size(1800, 810), RenderScale.estimated3d(new Size(1080, 2400), 75));
     }
 
     @Test public void rejectInvalidPercents() {
         for (int invalid : new int[]{0, 30, 45, 52, 99, 105}) {
             assertThrows(IllegalArgumentException.class,
-                    () -> RenderScale.overrideSize(new Size(2560, 1440), invalid));
+                    () -> RenderScale.bootSize(QHD, invalid));
         }
     }
 

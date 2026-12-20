@@ -8,70 +8,79 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.Locale;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
-/** Coordinates one temporary display change across the worker, the detached shell and manual recovery. */
-final class AutoWatcher {
-    static final String STATE_PATH = "/data/local/tmp/zzz-scale-watch.state";
-    static final String ACTIVE_PATH = "/data/local/tmp/zzz-scale-active.state";
-    private static final File DEV_NULL = new File("/dev/null");
+import io.rikka.zzzresolution.RenderScale.ResizeOverride;
+import io.rikka.zzzresolution.RenderScale.Size;
 
-    /** A null previous override means the display originally followed its physical size. */
-    record Pending(int user, String pkg, int percent, RenderScale.Size boot, RenderScale.Size previous,
-                   RenderScale.ResizeOverride resizeBefore) {
+/** A small journal shared by the privileged worker, quick-settings tile and scene monitor.
+ * Files are per package because FORCE_RESIZE_APP is package-wide, even across profiles. */
+final class AutoWatcher {
+    private final String prefix;
+
+    AutoWatcher(String pkg) throws IOException {
+        prefix = "/data/local/tmp/zzz-task-" + PixelWorker.validatePackage(pkg);
+    }
+
+    record Pending(int user, String pkg, int percent, Size boot, Size display, ResizeOverride resizeBefore) {
         Pending {
-            if (user < 0 || !PixelWorker.GAMES.contains(pkg)) throw new IllegalArgumentException();
+            if (user < 0 || !PixelWorker.GAMES.contains(pkg) || !boot.fits(display)
+                    || !boot.equals(boot.landscape()) || !display.equals(display.landscape())) {
+                throw new IllegalArgumentException("无效的临时游戏区域");
+            }
             RenderScale.validatePercent(percent);
         }
 
         boolean belongsTo(int user, String pkg) {
             return this.user == user && this.pkg.equals(pkg);
         }
-
-        boolean matches(RenderScale.DisplayState display) {
-            return boot.equals(display.current());
-        }
-
-        RenderScale.DisplayState original(RenderScale.DisplayState display) {
-            return new RenderScale.DisplayState(display.physical(), previous);
-        }
-
-        String restoreArg() {
-            return previous == null ? "reset" : previous.toWmArg();
-        }
     }
 
-    // PID 0 reserves the display during startup or manual recovery. Keep the sizes even if the
-    // shell dies so another worker can finish the restore. Old two-column records have no sizes.
-    record WatchState(int pid, String token, Pending pending) {
+    record WatchState(int pid, String token, Pending pending, int taskId, int gamePid, int parentId) {
+        WatchState {
+            if (pid <= 0 || !token.matches("[a-f0-9]{32}") || taskId < 0 || gamePid < 0 || parentId < 0
+                    || (taskId == 0 && (gamePid != 0 || parentId != 0)) || (parentId > 0 && taskId == parentId))
+                throw new IllegalArgumentException("无效的任务记录");
+        }
+
+        WatchState(int pid, String token, Pending pending, int taskId, int gamePid) {
+            this(pid, token, pending, taskId, gamePid, 0);
+        }
+
+        WatchState attach(int task, int game) {
+            return new WatchState(pid, token, pending, task, game, parentId);
+        }
+
+        WatchState withParent(int id) {
+            return new WatchState(pid, token, pending, taskId, gamePid, id);
+        }
+
         String encode() {
-            String header = pid + " " + token;
-            if (pending == null) return header + "\n";
-            return header + " " + pending.user() + " " + pending.pkg() + " " + pending.percent()
-                    + " " + pending.boot().toWmArg() + " " + pending.restoreArg()
-                    + " " + pending.resizeBefore().name() + "\n";
+            return pid + " " + token + " " + pending.user() + " " + pending.pkg() + " " + pending.percent()
+                    + " " + pending.boot().encode() + " " + pending.display().encode()
+                    + " " + pending.resizeBefore().name() + " " + taskId + " " + gamePid
+                    + (parentId > 0 ? " " + parentId : "");
         }
     }
 
-    record ActiveSession(int pid, int percent, String pkg) {}
+    record ActiveSession(int pid, int percent, String pkg, boolean parentFallback) {}
 
     static WatchState parseState(String content) {
         if (content == null) return null;
-        String[] fields = content.trim().split("\\s+");
-        if (fields.length != 2 && fields.length != 7 && fields.length != 8) return null;
+        String[] f = content.trim().split("\\s+");
+        // 0.3.0/1 had no optional parent. Older screen records never identify a task.
+        if (f.length != 10 && f.length != 11) return null;
         try {
-            int pid = Integer.parseInt(fields[0]);
-            if (pid < 0 || !fields[1].matches("[A-Za-z0-9_-]+")) return null;
-            if (fields.length == 2) return pid == 0 ? null : new WatchState(pid, fields[1], null);
-            Pending pending = new Pending(Integer.parseInt(fields[2]), fields[3],
-                    Integer.parseInt(fields[4]), RenderScale.Size.parse(fields[5]),
-                    "reset".equals(fields[6]) ? null : RenderScale.Size.parse(fields[6]),
-                    fields.length == 8 ? RenderScale.ResizeOverride.valueOf(fields[7])
-                            : RenderScale.ResizeOverride.UNAVAILABLE);
-            return new WatchState(pid, fields[1], pending);
+            Pending pending = new Pending(Integer.parseInt(f[2]), f[3], Integer.parseInt(f[4]),
+                    Size.parse(f[5]), Size.parse(f[6]), ResizeOverride.valueOf(f[7]));
+            return new WatchState(Integer.parseInt(f[0]), f[1], pending,
+                    Integer.parseInt(f[8]), Integer.parseInt(f[9]), f.length == 11 ? Integer.parseInt(f[10]) : 0);
         } catch (IllegalArgumentException ignored) {
             return null;
         }
@@ -80,15 +89,105 @@ final class AutoWatcher {
     static ActiveSession parseActive(String content) {
         if (content == null) return null;
         String[] parts = content.trim().split("\\s+");
-        if (parts.length != 3) return null;
+        if (parts.length != 3 && (parts.length != 4 || !"parent".equals(parts[3]))) return null;
         try {
             int pid = Integer.parseInt(parts[0]);
             int percent = Integer.parseInt(parts[1]);
             RenderScale.validatePercent(percent);
             if (pid <= 0 || !PixelWorker.GAMES.contains(parts[2])) return null;
-            return new ActiveSession(pid, percent, parts[2]);
+            return new ActiveSession(pid, percent, parts[2], parts.length == 4);
         } catch (IllegalArgumentException ignored) {
             return null;
+        }
+    }
+
+    static String nonce() {
+        return UUID.randomUUID().toString().replace("-", "");
+    }
+
+    static boolean isActive(WatchState state) {
+        if (state == null) return false;
+        Path command = Paths.get("/proc", Integer.toString(state.pid()), "cmdline");
+        try {
+            return new String(Files.readAllBytes(command), StandardCharsets.UTF_8)
+                    .contains("zzz-watch-" + state.token());
+        } catch (IOException ignored) {
+            // A shell worker may not see the command line of a root watcher.
+            return Files.isDirectory(command.getParent());
+        }
+    }
+
+    WatchState readState() {
+        return parseState(read(".state"));
+    }
+
+    void save(WatchState state) throws IOException {
+        write(".state", state.encode());
+    }
+
+    boolean owns(WatchState expected) {
+        WatchState current = readState();
+        return current != null && current.token().equals(expected.token());
+    }
+
+    void requestFinish(WatchState state, boolean keepTarget) throws IOException {
+        write(".finish", state.token() + (keepTarget ? " resume" : " cancel"));
+    }
+
+    String finishRequested(WatchState state) {
+        String request = read(".finish");
+        if ((state.token() + " resume").equals(request)) return "resume";
+        if ((state.token() + " cancel").equals(request)) return "cancel";
+        return "";
+    }
+
+    void clear(WatchState state) throws IOException {
+        if (!owns(state)) return;
+        delete(".finish");
+        delete(".state");
+    }
+
+    ActiveSession activeFor(String pkg, int runningPid) {
+        ActiveSession session = parseActive(read(".active"));
+        return session != null && session.pkg().equals(pkg) && session.pid() == runningPid
+                ? session : null;
+    }
+
+    void recordActive(int pid, int percent, String pkg, boolean parentFallback) throws IOException {
+        if (pid > 0) write(".active", pid + " " + percent + " " + pkg + (parentFallback ? " parent" : ""));
+    }
+
+    void clearActive() throws IOException {
+        delete(".active");
+    }
+
+    private String read(String suffix) {
+        Path path = Paths.get(prefix + suffix);
+        try {
+            if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) || Files.size(path) > 1024) return null;
+            return new String(Files.readAllBytes(path), StandardCharsets.UTF_8).trim();
+        } catch (IOException ignored) {
+            return null;
+        }
+    }
+
+    private void delete(String suffix) throws IOException {
+        Files.deleteIfExists(Paths.get(prefix + suffix));
+    }
+
+    // Publish complete records by rename. A worker can be interrupted between any two steps.
+    private void write(String suffix, String content) throws IOException {
+        Path file = Paths.get(prefix + suffix);
+        Path tmp = Files.createTempFile(file.getParent(), "zzz-task-", ".tmp");
+        try {
+            Files.write(tmp, content.getBytes(StandardCharsets.UTF_8));
+            if (Os.getuid() == 0) Os.chown(tmp.toString(), 2000, 2000);
+            Os.chmod(tmp.toString(), 0600);
+            Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (android.system.ErrnoException error) {
+            throw new IOException("无法保存游戏任务记录", error);
+        } finally {
+            Files.deleteIfExists(tmp);
         }
     }
 
@@ -137,53 +236,6 @@ final class AutoWatcher {
         return false;
     }
 
-    static boolean isActive(WatchState ws) {
-        if (ws == null || ws.pid() <= 0) return false;
-        File proc = new File("/proc/" + ws.pid());
-        if (!proc.isDirectory()) return false;
-        try {
-            String cmdline = new String(Files.readAllBytes(new File(proc, "cmdline").toPath()), StandardCharsets.UTF_8);
-            return cmdline.contains("zzz-watch") && cmdline.contains(ws.token());
-        } catch (IOException ignored) {
-            // /proc/<pid>/cmdline can be unreadable when switching between Root and Shizuku.
-            return true;
-        }
-    }
-
-    static int activePercentFor(String pkg, int runningPid) {
-        ActiveSession session = parseActive(readFile(ACTIVE_PATH));
-        return session != null && session.pkg().equals(pkg) && session.pid() == runningPid
-                ? session.percent() : RenderScale.DEFAULT;
-    }
-
-    static void recordActive(int pid, int percent, String pkg) {
-        if (pid <= 0) return;
-        writeSharedFile(ACTIVE_PATH, pid + " " + percent + " " + pkg + "\n");
-    }
-
-    static void clearActive(String pkg) {
-        ActiveSession session = parseActive(readFile(ACTIVE_PATH));
-        if (session != null && session.pkg().equals(pkg)) deleteQuietly(ACTIVE_PATH);
-    }
-
-    static WatchState readState() {
-        return parseState(readFile(STATE_PATH));
-    }
-
-    /** Invalidate the old shell's token without signalling an unchecked (possibly reused) PID. */
-    static WatchState reserve(Pending pending) throws IOException {
-        WatchState reservation = new WatchState(0, UUID.randomUUID().toString().replace("-", ""), pending);
-        writeSharedFile(STATE_PATH, reservation.encode());
-        if (!reservation.equals(readState())) throw new IOException("无法保存启动前的屏幕尺寸");
-        return reservation;
-    }
-
-    static void clear(WatchState expected) {
-        if (expected == null) return;
-        WatchState current = readState();
-        if (current != null && current.token().equals(expected.token())) deleteQuietly(STATE_PATH);
-    }
-
     static String script() throws IOException {
         InputStream in = AutoWatcher.class.getResourceAsStream("/zzz-watch.sh");
         if (in == null) throw new IOException("无法加载后台恢复脚本");
@@ -192,65 +244,4 @@ final class AutoWatcher {
         }
     }
 
-    /** Start before changing wm size. The shell snapshots the old logs before acknowledging. */
-    static void start(WatchState reservation, int uid, String component) throws IOException {
-        Pending p = reservation.pending();
-        String logDir = logDirFor(uid, p.user(), p.pkg());
-        String altLogDir = altLogDirFor(uid, p.user(), p.pkg(), logDir);
-        String setsid = new File("/system/bin/setsid").isFile() ? "/system/bin/setsid" : "setsid";
-        Process child = new ProcessBuilder(setsid, "/system/bin/sh", "-c", script(), "zzz-watch",
-                Integer.toString(p.user()), p.pkg(), component, logDir, altLogDir, reservation.token(),
-                STATE_PATH, ACTIVE_PATH, Integer.toString(p.percent()), p.boot().toWmArg(), p.restoreArg(),
-                p.resizeBefore().name(), p.resizeBefore().undoCommand())
-                .redirectInput(ProcessBuilder.Redirect.from(DEV_NULL))
-                .redirectOutput(ProcessBuilder.Redirect.to(DEV_NULL))
-                .redirectError(ProcessBuilder.Redirect.to(DEV_NULL))
-                .start();
-
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
-        while (System.nanoTime() < deadline) {
-            WatchState ws = readState();
-            if (ws != null && reservation.token().equals(ws.token()) && ws.pid() > 0) return;
-            if (!child.isAlive() && child.exitValue() != 0) break;
-            try {
-                Thread.sleep(25);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
-            }
-        }
-        throw new IOException("无法启动后台恢复监听");
-    }
-
-    private static String readFile(String path) {
-        File file = new File(path);
-        if (!file.isFile() || file.length() > 1024) return null;
-        try {
-            return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
-        } catch (IOException ignored) {
-            return null;
-        }
-    }
-
-    private static void writeSharedFile(String path, String content) {
-        try {
-            Files.write(new File(path).toPath(), content.getBytes(StandardCharsets.UTF_8));
-            // Both Root and the ADB shell can update the same record without world-write access.
-            if (Os.getuid() == 0) Os.chown(path, 2000, 2000);
-            Os.chmod(path, 0600);
-        } catch (Exception ignored) {
-            // A different UID may already own a writable file. The reservation is read back.
-        }
-    }
-
-    private static void deleteQuietly(String path) {
-        File file = new File(path);
-        try {
-            // Truncate first so cancellation also works across UIDs when unlink is denied.
-            if (file.isFile()) Files.write(file.toPath(), new byte[0]);
-            Files.deleteIfExists(file.toPath());
-        } catch (IOException ignored) {
-            // Best effort.
-        }
-    }
 }

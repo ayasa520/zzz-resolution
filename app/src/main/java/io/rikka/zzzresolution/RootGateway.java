@@ -11,7 +11,7 @@ import org.json.JSONObject;
 final class RootGateway {
     private static final String ROOT_STARTED = "ZZZ_ROOT_OK";
 
-    static JSONObject execute(Context context, int user, String pkg, String action, int percent, boolean taa)
+    static JSONObject execute(Context context, int user, String pkg, String action, int percent)
             throws Exception {
         String safePkg = PixelWorker.validatePackage(pkg);
         String apk = context.getApplicationInfo().sourceDir.replace("'", "'\\''");
@@ -19,8 +19,7 @@ final class RootGateway {
                 + "if [ ! -d /data/user/" + user + "/" + safePkg + " ] && [ -x /system/bin/nsenter ]; "
                 + "then set -- /system/bin/nsenter -t 1 -m --; fi; "
                 + "exec \"$@\" /system/bin/app_process /system/bin "
-                + PixelWorker.class.getName() + " " + user + " " + safePkg + " " + action + " " + percent
-                + (taa ? " taa" : " off");
+                + PixelWorker.class.getName() + " " + user + " " + safePkg + " " + action + " " + percent;
         Process proc = startSu(context, command);
         StringBuilder output = new StringBuilder();
         try (BufferedReader lines = new BufferedReader(

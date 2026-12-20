@@ -15,23 +15,31 @@ PREFIX = "ZZZ_SCALE "
 
 def main():
     parser = argparse.ArgumentParser(
-        description="通过 ADB 调用已安装的绝区零分辨率助手（免 Root、不修改任何游戏文件）"
+        description="通过 ADB 调用绝区零分辨率助手，仅调整所选区服本次启动的游戏绘制区域",
+        allow_abbrev=False,
     )
     parser.add_argument("-s", "--serial", help="ADB 设备序列号，默认使用 ANDROID_SERIAL")
-    parser.add_argument("--root", action="store_true", help="可选：通过设备上的 su 执行")
+    parser.add_argument("--root", action="store_true", help="通过设备上的 su 执行")
     parser.add_argument("--pkg", choices=GAMES, help="游戏包名，默认自动检测已安装的区服")
-    parser.add_argument("--aa", choices=["taa", "smaa", "off"],
-                        help="按游戏内抗锯齿设置估算启动尺寸，默认 taa（仅 launch/apply）")
+    parser.add_argument("--restart", action="store_true",
+                        help="同意关闭并重启当前游戏，请先保存进度（仅 launch/apply/normal）")
     parser.add_argument("action", choices=["status", "launch", "apply", "normal", "resume", "restore"],
-                        help="normal 按游戏自身画质启动，若游戏已在运行会重启")
+                        help="launch/apply 按比例启动，normal 按游戏画质启动，默认不停止运行中的游戏")
     parser.add_argument("percent", nargs="?", type=int, help="50 到 100 之间的 5 的整数倍（仅 launch/apply）")
-    args = parser.parse_args()
+    args = parser.parse_intermixed_args()
 
-    if args.action in ("launch", "apply"):
+    action = args.action
+    if action in ("launch", "apply"):
         if args.percent not in range(50, 101, 5):
-            parser.error(f"{args.action} 需要指定 50 到 100 之间的比例，步长为 5")
-    elif args.percent is not None or args.aa is not None:
-        parser.error("只有 launch/apply 接受比例或抗锯齿参数")
+            parser.error(f"{action} 需要指定 50 到 100 之间的比例，步长为 5")
+        if args.restart:
+            action = "restart"
+    elif args.percent is not None:
+        parser.error("只有 launch/apply 接受比例参数")
+    elif args.restart:
+        if action != "normal":
+            parser.error("只有 launch/apply/normal 接受 --restart")
+        action = "restart-normal"
 
     def shell(*command):
         target = ["-s", args.serial] if args.serial else []
@@ -62,9 +70,7 @@ def main():
         raise RuntimeError("请先安装绝区零分辨率助手")
 
     command = ["env", f"CLASSPATH={apk}", "/system/bin/app_process", "/system/bin",
-               PACKAGE + ".PixelWorker", user, pkg, args.action, str(args.percent or 0)]
-    if args.aa is not None:
-        command.append(args.aa)
+               PACKAGE + ".PixelWorker", user, pkg, action, str(args.percent or 0)]
     if args.root:
         # AOSP userdebug su takes a UID and argv. Magisk-style su takes a shell string.
         # Select the syntax before executing the action so a failed launch isn't run twice.

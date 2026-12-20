@@ -20,14 +20,15 @@ public final class ScaleSession extends ViewModel {
 
     record State(boolean busy, int percent, int activePercent, int target, int uid, boolean running,
                  Recovery recovery, int baseW, int baseH,
-                 int overrideW, int overrideH, String action, String error) {
+                 int bootW, int bootH, String action, String error) {
         boolean hasResult() {
             return !busy && error.isEmpty() && baseW > 0 && baseH > 0;
         }
 
         boolean overrideActive() {
-            return hasResult() && overrideW > 0 && overrideH > 0
-                    && (overrideW != baseW || overrideH != baseH);
+            // Only the selected game's temporary task carries boot dimensions.
+            // Its bounds can match the display even before it returns to fullscreen.
+            return hasResult() && bootW > 0 && bootH > 0;
         }
 
         boolean boostActive() {
@@ -50,15 +51,15 @@ public final class ScaleSession extends ViewModel {
             return baseW > 0 && baseH > 0 ? new RenderScale.Size(baseW, baseH) : null;
         }
 
-        RenderScale.Size overrideSize() {
-            return overrideActive() ? new RenderScale.Size(overrideW, overrideH) : null;
+        RenderScale.Size bootSize() {
+            return overrideActive() ? new RenderScale.Size(bootW, bootH) : null;
         }
 
         State select(int value) {
             if (!hasResult()) return this;
             RenderScale.validatePercent(value);
             return new State(busy, percent, activePercent, value, uid, running, recovery,
-                    baseW, baseH, overrideW, overrideH, action, error);
+                    baseW, baseH, bootW, bootH, action, error);
         }
     }
 
@@ -79,25 +80,27 @@ public final class ScaleSession extends ViewModel {
                 0, 0, 0, 0, "", message));
     }
 
-    void start(Context app, boolean shizuku, String pkg, String action, int preferredDraft, boolean taa) {
+    void start(Context app, boolean shizuku, String pkg, String action, int preferredDraft) {
         State current = state.getValue();
         if (current == null || current.busy()) return;
-        boolean launch = action.equals("launch");
+        boolean scaled = "launch".equals(action) || "restart".equals(action);
+        boolean normal = "normal".equals(action) || "restart-normal".equals(action);
+        if ((scaled || normal) && !current.canControl()) return;
         boolean hadResult = current.hasResult();
         int chosen = hadResult && current.target() >= RenderScale.MIN
                 ? current.target()
                 : clampDraft(preferredDraft);
-        if (launch && (!hadResult || chosen < RenderScale.MIN)) return;
         int user = android.os.Process.myUid() / 100000;
-        int percent = launch ? chosen : RenderScale.DEFAULT;
+        int percent = scaled ? chosen : RenderScale.DEFAULT;
         state.setValue(new State(true, current.percent(), current.activePercent(), chosen, current.uid(),
                 current.running(), current.recovery(), current.baseW(), current.baseH(),
-                current.overrideW(), current.overrideH(), action, ""));
+                current.bootW(), current.bootH(), action, ""));
         new Thread(() -> {
             State result;
             try {
-                JSONObject data = shizuku ? ShizukuGateway.execute(app, user, pkg, action, percent, taa)
-                        : RootGateway.execute(app, user, pkg, action, percent, taa);
+                JSONObject data = shizuku
+                        ? ShizukuGateway.execute(app, user, pkg, action, percent)
+                        : RootGateway.execute(app, user, pkg, action, percent);
                 if (data.has("error")) throw new java.io.IOException(data.getString("error"));
                 int reportedPercent = data.getInt("percent");
                 int activePercent = data.optInt("activePercent", 0);
@@ -113,8 +116,8 @@ public final class ScaleSession extends ViewModel {
                         Recovery.from(data),
                         data.getInt("baseW"),
                         data.getInt("baseH"),
-                        temporary ? currentDimension(data, "W") : 0,
-                        temporary ? currentDimension(data, "H") : 0,
+                        temporary ? data.getInt("bootW") : 0,
+                        temporary ? data.getInt("bootH") : 0,
                         "resume".equals(action) && !data.optBoolean("changed") ? "status" : action,
                         "");
             } catch (Exception e) {
@@ -123,11 +126,6 @@ public final class ScaleSession extends ViewModel {
             }
             state.postValue(result);
         }, "ZzzRenderScale").start();
-    }
-
-    private static int currentDimension(JSONObject data, String axis) {
-        int override = data.optInt("override" + axis);
-        return override > 0 ? override : data.optInt("phys" + axis);
     }
 
     static int clampDraft(int value) {

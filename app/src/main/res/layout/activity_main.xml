@@ -9,10 +9,18 @@
         android:layout_gravity="top|center_horizontal" android:orientation="vertical"
         android:paddingHorizontal="@dimen/content_padding_horizontal" android:paddingVertical="18dp">
 
-        <TextView android:id="@+id/heading" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="@string/app_name" android:textAppearance="@style/TextAppearance.Material3.HeadlineSmall"
-            android:textStyle="bold" android:gravity="center_vertical" android:drawablePadding="12dp"
-            app:drawableStartCompat="@drawable/ic_gamepad" app:drawableTint="?attr/colorPrimary" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="end|center_vertical" android:orientation="horizontal" android:baselineAligned="false">
+            <TextView android:id="@+id/heading" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:text="@string/app_name"
+                android:textAppearance="@style/TextAppearance.Material3.HeadlineSmall"
+                android:textStyle="bold" android:gravity="center_vertical" android:drawablePadding="12dp"
+                app:drawableStartCompat="@drawable/ic_gamepad" app:drawableTint="?attr/colorPrimary" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/check_update"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="@string/action_check_update" />
+        </LinearLayout>
 
         <com.google.android.material.progressindicator.LinearProgressIndicator
             android:id="@+id/progress" android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -113,11 +121,11 @@
                     <com.google.android.material.chip.ChipGroup android:id="@+id/presets"
                         android:layout_width="match_parent" android:layout_height="wrap_content"
                         app:chipSpacingHorizontal="6dp" app:chipSpacingVertical="0dp" />
-                    <com.google.android.material.button.MaterialButton android:id="@+id/anti_aliasing"
-                        style="@style/Widget.Material3.Button.TextButton"
-                        android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="@string/estimate_taa" android:textAllCaps="false"
-                        app:icon="@drawable/ic_expand_more" app:iconGravity="textEnd" />
+                    <TextView android:id="@+id/boot_warning"
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:visibility="gone"
+                        android:accessibilityLiveRegion="polite" android:textColor="?attr/colorError"
+                        android:textAppearance="@style/TextAppearance.Material3.BodyMedium" />
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:orientation="horizontal" android:layout_marginTop="8dp">
                         <com.google.android.material.button.MaterialButton android:id="@+id/normal"
