@@ -5,6 +5,7 @@ import android.app.ActivityManager.RunningTaskInfo;
 import android.content.Context;
 import android.graphics.Rect;
 import android.os.Binder;
+import android.os.Build;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -213,6 +214,8 @@ final class GameTask {
     }
 
     final class Parent {
+        // WindowManager.TRANSIT_CHANGE, hidden from the public SDK.
+        private static final int TRANSIT_CHANGE = 6;
         private final Class<?> type = Class.forName("android.window.TaskOrganizer");
         private final Object manager = type.getConstructor().newInstance();
         private final Method roots = type.getMethod("getRootTasks", int.class, int[].class);
@@ -300,6 +303,20 @@ final class GameTask {
             focusable.invoke(txn, parentToken, true);
             hidden.invoke(txn, parentToken, false);
             reorder.invoke(txn, parentToken, true);
+            // Earlier releases manage the task surface on a plain reparent. Do
+            // not probe by calling startNewTransition: Android 14's System UI
+            // rejects a transition it did not enqueue, even though the API exists.
+            if (Build.VERSION.SDK_INT >= 37) {
+                // Android 17 can report the right bounds and isFocused while
+                // the parent is still hidden. Show it in the same transition.
+                try {
+                    Method start = type.getMethod("startNewTransition", int.class, change);
+                    start.invoke(manager, TRANSIT_CHANGE, txn);
+                    return;
+                } catch (NoSuchMethodException ignored) {
+                    // A vendor may only provide the original transaction API.
+                }
+            }
             apply.invoke(organizer, txn);
         }
 
