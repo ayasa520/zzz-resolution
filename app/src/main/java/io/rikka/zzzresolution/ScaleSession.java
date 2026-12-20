@@ -4,10 +4,12 @@ import android.content.Context;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 import org.json.JSONObject;
+import java.util.concurrent.TimeoutException;
 
 /** Keep a single in-flight operation across configuration changes. */
 public final class ScaleSession extends ViewModel {
     static final int DEFAULT_DRAFT = 75;
+    private static final String MANAGER_TIMEOUT = "shizuku-timeout";
 
     record Recovery(boolean watching, boolean resizeWarning, boolean logReadable) {
         static final Recovery NONE = new Recovery(false, false, false);
@@ -23,6 +25,10 @@ public final class ScaleSession extends ViewModel {
                  int bootW, int bootH, String action, String error) {
         boolean hasResult() {
             return !busy && error.isEmpty() && baseW > 0 && baseH > 0;
+        }
+
+        boolean needsManager() {
+            return !busy && MANAGER_TIMEOUT.equals(action);
         }
 
         boolean overrideActive() {
@@ -120,6 +126,9 @@ public final class ScaleSession extends ViewModel {
                         temporary ? data.getInt("bootH") : 0,
                         "resume".equals(action) && !data.optBoolean("changed") ? "status" : action,
                         "");
+            } catch (TimeoutException timeout) {
+                result = new State(false, -1, 0, chosen, -1, false, Recovery.NONE,
+                        0, 0, 0, 0, MANAGER_TIMEOUT, app.getString(R.string.err_shizuku_timeout));
             } catch (Exception e) {
                 result = new State(false, -1, 0, chosen, -1, false, Recovery.NONE,
                         0, 0, 0, 0, "", e.getMessage() == null ? e.toString() : e.getMessage());

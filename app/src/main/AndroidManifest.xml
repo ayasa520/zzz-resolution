@@ -2,6 +2,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <queries>
+        <package android:name="moe.shizuku.privileged.api" />
         <package android:name="com.HoYoverse.Nap" />
         <package android:name="com.miHoYo.Nap" />
         <package android:name="com.miHoYo.Nap.bilibili" />

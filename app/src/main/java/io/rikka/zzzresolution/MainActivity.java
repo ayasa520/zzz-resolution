@@ -27,6 +27,7 @@ import com.google.android.material.slider.Slider;
 import java.util.ArrayList;
 import java.util.List;
 import rikka.shizuku.Shizuku;
+import rikka.shizuku.ShizukuProvider;
 
 public final class MainActivity extends AppCompatActivity {
     private static final int REQUEST = 81;
@@ -122,6 +123,7 @@ public final class MainActivity extends AppCompatActivity {
                 new UpdateDialog().showNow(manager, "update");
         });
         read.setOnClickListener(v -> request("status"));
+        findViewById(R.id.open_shizuku).setOnClickListener(v -> openShizuku());
         resumeAction.setOnClickListener(v -> request("resume"));
         normal.setOnClickListener(v -> launchSelected(true));
         apply.setOnClickListener(v -> launchSelected(false));
@@ -306,7 +308,9 @@ public final class MainActivity extends AppCompatActivity {
         scanInstalledGames();
         ScaleSession.State cur = session.state.getValue();
         render(cur);
-        if (selectedGame != null && cur != null && cur.hasResult()) {
+        if (selectedGame != null && cur != null && (cur.hasResult()
+                || (cur.needsManager() && shizuku && isShizukuReadyAndGranted()))) {
+            // Never replay a timed-out launch or restart after visiting the manager.
             request("status");
         } else {
             maybeAutoRead();
@@ -364,6 +368,16 @@ public final class MainActivity extends AppCompatActivity {
                     session.state.setValue(ScaleSession.EMPTY);
                     maybeAutoRead();
                 }).show();
+    }
+
+    private void openShizuku() {
+        Intent manager = getPackageManager().getLaunchIntentForPackage(ShizukuProvider.MANAGER_APPLICATION_ID);
+        try {
+            if (manager == null) throw new ActivityNotFoundException();
+            startActivity(manager);
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            session.error(getString(R.string.err_shizuku));
+        }
     }
 
     private String sizeWarning(RenderScale.Size display) {
@@ -453,6 +467,8 @@ public final class MainActivity extends AppCompatActivity {
         game.setEnabled(free && supported);
         game.setClickable(free && installedGames.size() > 1);
         read.setEnabled(free && supported);
+        findViewById(R.id.open_shizuku).setVisibility(
+                free && supported && shizuku && state.needsManager() ? View.VISIBLE : View.GONE);
         findViewById(R.id.progress).setVisibility(state.busy() ? View.VISIBLE : View.INVISIBLE);
         boolean narrow = getResources().getConfiguration().screenWidthDp < 240;
         auth.setText(!shizuku ? R.string.auth_root : narrow ? R.string.auth_shizuku : state.uid() == 0 ? R.string.auth_su

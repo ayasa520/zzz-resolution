@@ -90,6 +90,11 @@
                     android:layout_height="wrap_content" android:layout_marginTop="10dp"
                     android:accessibilityLiveRegion="polite" android:text="@string/read_hint"
                     android:textAppearance="@style/ZzzBody" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/open_shizuku"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp" android:text="@string/open_shizuku"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <com.google.android.material.card.MaterialCardView android:id="@+id/editor"

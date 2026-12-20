@@ -72,6 +72,8 @@
     <string name="err_root_exec_failed">Root 执行失败，%1$s</string>
     <string name="err_root_no_output">Root 进程未返回结果</string>
     <string name="err_shizuku">未连接到 Shizuku。请确认 Shizuku 11 或更高版本已启动，再重新打开助手并点“读取”。</string>
+    <string name="open_shizuku">打开 Shizuku</string>
+    <string name="err_shizuku_timeout">连接 Shizuku 超时。请打开 Shizuku 再返回，助手会自动重新读取。若反复出现，可在系统设置中允许 Shizuku 自启动。</string>
     <string name="err_permission">未获得 Shizuku 授权</string>
     <string name="err_open_game">无法打开游戏，请确认当前区服仍已安装。</string>
 </resources>
